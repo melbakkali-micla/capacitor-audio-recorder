@@ -3,8 +3,8 @@ package com.tchvu3.capacitorvoicerecorder;
 import android.Manifest;
 import android.content.Context;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
-import android.util.Base64;
+import android.media.MediaMetadataRetriever;
+import android.util.Log;
 
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -13,24 +13,21 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-
-import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.IOException;
 
 @CapacitorPlugin(
         name = "VoiceRecorder",
         permissions = {@Permission(alias = VoiceRecorder.RECORD_AUDIO_ALIAS, strings = {Manifest.permission.RECORD_AUDIO})}
 )
 public class VoiceRecorder extends Plugin {
+    private CustomAudioRecorder mediaRecorder;
 
+    static final String TAG = "VoiceRecorder";
     static final String RECORD_AUDIO_ALIAS = "voice recording";
-    private CustomMediaRecorder mediaRecorder;
 
     @PluginMethod()
     public void canDeviceVoiceRecord(PluginCall call) {
-        if (CustomMediaRecorder.canPhoneCreateMediaRecorder(getContext())) {
+        if (CustomAudioRecorder.canPhoneCreateMediaRecorder(getContext())) {
             call.resolve(ResponseGenerator.successResponse());
         } else {
             call.resolve(ResponseGenerator.failResponse());
@@ -58,7 +55,7 @@ public class VoiceRecorder extends Plugin {
 
     @PluginMethod()
     public void startRecording(PluginCall call) {
-        if (!CustomMediaRecorder.canPhoneCreateMediaRecorder(getContext())) {
+        if (!CustomAudioRecorder.canPhoneCreateMediaRecorder(getContext())) {
             call.reject(Messages.CANNOT_RECORD_ON_THIS_PHONE);
             return;
         }
@@ -78,8 +75,10 @@ public class VoiceRecorder extends Plugin {
             return;
         }
 
+        String outputPath = call.getString("path");
+
         try {
-            mediaRecorder = new CustomMediaRecorder(getContext());
+            mediaRecorder = new CustomAudioRecorder(getContext(), outputPath);
             mediaRecorder.startRecording();
             call.resolve(ResponseGenerator.successResponse());
         } catch (Exception exp) {
@@ -97,47 +96,17 @@ public class VoiceRecorder extends Plugin {
         try {
             mediaRecorder.stopRecording();
             File recordedFile = mediaRecorder.getOutputFile();
-            RecordData recordData = new RecordData(
-                    readRecordedFileAsBase64(recordedFile),
-                    getMsDurationOfAudioFile(recordedFile.getAbsolutePath()),
-                    "audio/aac"
-            );
-            if (recordData.getRecordDataBase64() == null || recordData.getMsDuration() < 0) {
-                call.reject(Messages.EMPTY_RECORDING);
-            } else {
-                call.resolve(ResponseGenerator.dataResponse(recordData.toJSObject()));
-            }
+            String outputPath = recordedFile.getAbsolutePath();
+
+            long duration = getAudioDuration(recordedFile);
+            RecordData recordData = new RecordData(outputPath, duration);
+
+            call.resolve(ResponseGenerator.dataResponse(recordData.toJSObject()));
+
         } catch (Exception exp) {
             call.reject(Messages.FAILED_TO_FETCH_RECORDING, exp);
         } finally {
-            mediaRecorder.deleteOutputFile();
             mediaRecorder = null;
-        }
-    }
-
-    @PluginMethod()
-    public void pauseRecording(PluginCall call) {
-        if (mediaRecorder == null) {
-            call.reject(Messages.RECORDING_HAS_NOT_STARTED);
-            return;
-        }
-        try {
-            call.resolve(ResponseGenerator.fromBoolean(mediaRecorder.pauseRecording()));
-        } catch (NotSupportedOsVersion exception) {
-            call.reject(Messages.NOT_SUPPORTED_OS_VERSION);
-        }
-    }
-
-    @PluginMethod()
-    public void resumeRecording(PluginCall call) {
-        if (mediaRecorder == null) {
-            call.reject(Messages.RECORDING_HAS_NOT_STARTED);
-            return;
-        }
-        try {
-            call.resolve(ResponseGenerator.fromBoolean(mediaRecorder.resumeRecording()));
-        } catch (NotSupportedOsVersion exception) {
-            call.reject(Messages.NOT_SUPPORTED_OS_VERSION);
         }
     }
 
@@ -154,30 +123,6 @@ public class VoiceRecorder extends Plugin {
         return getPermissionState(VoiceRecorder.RECORD_AUDIO_ALIAS).equals(PermissionState.GRANTED);
     }
 
-    private String readRecordedFileAsBase64(File recordedFile) {
-        BufferedInputStream bufferedInputStream;
-        byte[] bArray = new byte[(int) recordedFile.length()];
-        try {
-            bufferedInputStream = new BufferedInputStream(new FileInputStream(recordedFile));
-            bufferedInputStream.read(bArray);
-            bufferedInputStream.close();
-        } catch (IOException exp) {
-            return null;
-        }
-        return Base64.encodeToString(bArray, Base64.DEFAULT);
-    }
-
-    private int getMsDurationOfAudioFile(String recordedFilePath) {
-        try {
-            MediaPlayer mediaPlayer = new MediaPlayer();
-            mediaPlayer.setDataSource(recordedFilePath);
-            mediaPlayer.prepare();
-            return mediaPlayer.getDuration();
-        } catch (Exception ignore) {
-            return -1;
-        }
-    }
-
     private boolean isMicrophoneOccupied() {
         AudioManager audioManager = (AudioManager) this.getContext().getSystemService(Context.AUDIO_SERVICE);
         if (audioManager == null)
@@ -185,4 +130,28 @@ public class VoiceRecorder extends Plugin {
         return audioManager.getMode() != AudioManager.MODE_NORMAL;
     }
 
+  private long getAudioDuration(File file) {
+    if (file.exists() && file.canRead()) {
+      MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+      try {
+        retriever.setDataSource(file.getAbsolutePath());
+        String durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+        retriever.release();
+
+        if (durationStr != null) {
+          return Long.parseLong(durationStr); // Duration in milliseconds
+        } else {
+          Log.e(TAG, "Duration metadata is not available.");
+          return 0;
+        }
+      } catch (Exception e) {
+        e.printStackTrace();
+        Log.e(TAG, "Error retrieving duration: " + e.getMessage());
+        return 0;
+      }
+    } else {
+      Log.e(TAG, "File does not exist or is not readable.");
+      return 0;
+    }
+  }
 }

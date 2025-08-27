@@ -4,48 +4,32 @@ import com.getcapacitor.JSObject;
 
 public class RecordData {
 
-    private String recordDataBase64;
-    private String mimeType;
-    private int msDuration;
+    private String outputPath;
+    private long duration;
 
-    public RecordData() {
+    public RecordData() {}
+
+    public RecordData(String outputPath, long duration) {
+        if(outputPath.startsWith("/")) {
+          outputPath = outputPath.substring(1);
+        }
+        this.outputPath = outputPath;
+        this.duration = duration;
     }
 
-    public RecordData(String recordDataBase64, int msDuration, String mimeType) {
-        this.recordDataBase64 = recordDataBase64;
-        this.msDuration = msDuration;
-        this.mimeType = mimeType;
+    public String getOutputPath() {
+        return outputPath;
     }
 
-    public String getRecordDataBase64() {
-        return recordDataBase64;
+    public void setOutputPath(String outputPath) {
+        this.outputPath = outputPath;
     }
 
-    public void setRecordDataBase64(String recordDataBase64) {
-        this.recordDataBase64 = recordDataBase64;
-    }
-
-    public int getMsDuration() {
-        return msDuration;
-    }
-
-    public void setMsDuration(int msDuration) {
-        this.msDuration = msDuration;
-    }
-
-    public String getMimeType() {
-        return mimeType;
-    }
-
-    public void setMimeType(String mimeType) {
-        this.mimeType = mimeType;
-    }
 
     public JSObject toJSObject() {
         JSObject toReturn = new JSObject();
-        toReturn.put("recordDataBase64", recordDataBase64);
-        toReturn.put("msDuration", msDuration);
-        toReturn.put("mimeType", mimeType);
+        toReturn.put("uri", "file://" + outputPath);
+        toReturn.put("msDuration", this.duration);
         return toReturn;
     }
 }
